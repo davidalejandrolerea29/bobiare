@@ -94,7 +94,14 @@ export default function CheckoutScreen() {
         Toast.show({ type: 'info', text1: 'Ese email ya tiene cuenta. Iniciá sesión para continuar.' });
         navigation.navigate('Login', { returnToCheckout: true });
       } else {
-        Toast.show({ type: 'error', text1: getErrorMessage(error, 'No se pudo confirmar el pedido') });
+        const message = getErrorMessage(error, 'No se pudo confirmar el pedido');
+        const needsQuote = getStatusCode(error) === 422 && /cotizaci[oó]n/i.test(message);
+        Toast.show({
+          type: 'error',
+          text1: needsQuote ? 'Revisá tu carrito' : message,
+          text2: needsQuote ? message : undefined,
+          visibilityTime: needsQuote ? 6000 : undefined,
+        });
       }
     } finally {
       setLoading(false);

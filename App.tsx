@@ -10,6 +10,7 @@ import HomeScreen from './screens/HomeScreen';
 import CatalogScreen from './screens/CatalogScreen';
 import AdminDashboardScreen from './screens/AdminDashboardScreen';
 import ProductDetailScreen from './screens/ProductDetailScreen';
+import QuoteRequestScreen from './screens/QuoteRequestScreen';
 import CartScreen from './screens/CartScreen';
 import CheckoutScreen from './screens/CheckoutScreen';
 import ThankYouScreen from './screens/ThankYouScreen';
@@ -58,6 +59,7 @@ function RootStack() {
         component={ProductDetailScreen}
         options={{ headerShown: false }}
       />
+      <Stack.Screen name="QuoteRequest" component={QuoteRequestScreen} />
       <Stack.Screen name="Cart" component={CartScreen} />
       <Stack.Screen name="Checkout" component={CheckoutScreen} />
       <Stack.Screen name="ThankYou" component={ThankYouScreen} />

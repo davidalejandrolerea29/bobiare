@@ -1,11 +1,12 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import Toast from '../utils/notify';
-import { Product, RootStackParamList } from '../types/types';
+import { CatalogSection, Product, RootStackParamList } from '../types/types';
+import { getCatalogSection, getProductDisplayState } from '../utils/catalog';
 import { AppBackground } from '../components/GlassUI';
 import BottomNav from '../components/BottomNav';
 import { colors, formatPrice, shadow } from '../theme';
@@ -14,8 +15,39 @@ import { CatalogSkeleton, FadeInView, SoftAppear } from '../components/MotionUI'
 
 type Navigation = StackNavigationProp<RootStackParamList, 'Catalog'>;
 
+const SECTIONS: Array<{ key: CatalogSection; label: string; icon: 'storefront-outline' | 'tools' }> = [
+  { key: 'tienda', label: 'Tienda', icon: 'storefront-outline' },
+  { key: 'servicios', label: 'Servicios', icon: 'tools' },
+];
+
+const SECTION_COPY: Record<CatalogSection, { eyebrow: string; title: string; subtitle: string; search: string; empty: string }> = {
+  tienda: {
+    eyebrow: 'TIENDA',
+    title: 'Productos Bobiare',
+    subtitle: 'Explorá los productos disponibles. Si un artículo no tiene precio, pedinos una cotización.',
+    search: 'Buscar productos',
+    empty: 'Próximamente más productos',
+  },
+  servicios: {
+    eyebrow: 'SERVICIOS',
+    title: 'Renová tus piezas',
+    subtitle: 'Elegí el servicio ideal, contanos qué necesitás y prepará tu pedido en pocos pasos.',
+    search: 'Buscar servicios',
+    empty: 'Próximamente más servicios',
+  },
+};
+
 export default function CatalogScreen() {
   const navigation = useNavigation<Navigation>();
+  const route = useRoute<RouteProp<RootStackParamList, 'Catalog'>>();
+  const [section, setSection] = useState<CatalogSection>(route.params?.section ?? 'servicios');
+
+  useEffect(() => {
+    if (route.params?.section) {
+      setSection(route.params.section);
+      setCategory('Todos');
+    }
+  }, [route.params?.section]);
   const [products, setProducts] = useState<Product[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Todos');
@@ -76,20 +108,40 @@ export default function CatalogScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const sectionProducts = useMemo(
+    () => products.filter(p => getCatalogSection(p) === section),
+    [products, section],
+  );
   const categories = useMemo(
-    () => ['Todos', ...Array.from(new Set(products.map(p => p.category).filter(Boolean) as string[]))],
-    [products],
+    () => ['Todos', ...Array.from(new Set(sectionProducts.map(p => p.category).filter(Boolean) as string[]))],
+    [sectionProducts],
   );
   const filtered = useMemo(
-    () => products.filter(p =>
+    () => sectionProducts.filter(p =>
       (category === 'Todos' || p.category === category) &&
       `${p.name} ${p.description}`.toLowerCase().includes(query.trim().toLowerCase())),
-    [products, category, query],
+    [sectionProducts, category, query],
   );
 
+  const copy = SECTION_COPY[section];
+  const changeSection = (next: CatalogSection) => {
+    if (next === section) return;
+    setSection(next);
+    setCategory('Todos');
+  };
+
   const catalogHeader = <>
-    <View style={styles.intro}><Text style={styles.eyebrow}>CATÁLOGO DE SERVICIOS</Text><Text style={styles.title}>Renová tus piezas</Text><Text style={styles.subtitle}>Elegí el servicio ideal, contanos qué necesitás y prepará tu pedido en pocos pasos.</Text></View>
-    <View style={styles.search}><Icon name="magnify" size={22} color={colors.muted}/><TextInput style={styles.searchInput} placeholder="Buscar piezas o servicios" placeholderTextColor="#8C999E" value={query} onChangeText={setQuery}/></View>
+    <View style={styles.sectionSwitch} accessibilityRole="tablist">
+      {SECTIONS.map(item => {
+        const active = section === item.key;
+        return <TouchableOpacity key={item.key} accessibilityRole="tab" accessibilityState={{ selected: active }} activeOpacity={0.8} onPress={() => changeSection(item.key)} style={[styles.sectionOption, active && styles.sectionOptionActive]}>
+          <Icon name={item.icon} size={17} color={active ? '#fff' : colors.muted}/>
+          <Text style={[styles.sectionOptionText, active && styles.sectionOptionTextActive]}>{item.label}</Text>
+        </TouchableOpacity>;
+      })}
+    </View>
+    <View style={styles.intro}><Text style={styles.eyebrow}>{copy.eyebrow}</Text><Text style={styles.title}>{copy.title}</Text><Text style={styles.subtitle}>{copy.subtitle}</Text></View>
+    <View style={styles.search}><Icon name="magnify" size={22} color={colors.muted}/><TextInput style={styles.searchInput} placeholder={copy.search} placeholderTextColor="#8C999E" value={query} onChangeText={setQuery}/></View>
     {authenticated === false && <View style={styles.authBox}>
       <View style={styles.authTop}><View style={styles.authIcon}><Icon name="account-outline" size={20} color={colors.primary}/></View><View style={styles.authCopy}><Text style={styles.authTitle}>Tu cuenta Bobiare</Text><Text style={styles.authNote}>Ingresá para seguir pedidos o registrate gratis.</Text></View></View>
       <View style={styles.authActions}><TouchableOpacity style={styles.loginAction} onPress={() => navigation.navigate('Login')}><Text style={styles.loginActionText}>Iniciar sesión</Text></TouchableOpacity><TouchableOpacity style={styles.registerAction} onPress={() => navigation.navigate('Register')}><Text style={styles.registerActionText}>Crear cuenta</Text><Icon name="arrow-right" size={15} color="#fff"/></TouchableOpacity></View>
@@ -105,15 +157,17 @@ export default function CatalogScreen() {
       <Animated.View style={[styles.cartSlot, cartStyle]}><TouchableOpacity style={styles.cart} onPress={() => navigation.navigate('Cart')}><Icon name="cart-outline" size={23} color={colors.ink}/>{cartCount > 0 && <View style={styles.cartDot}><Text style={styles.cartCount}>{cartCount}</Text></View>}</TouchableOpacity></Animated.View>
     </View>
     {loading ? <><View>{catalogHeader}</View><CatalogSkeleton/></> :
-      <Animated.FlatList<Product> style={styles.catalogList} onScroll={handleCatalogScroll} scrollEventThrottle={16} ListHeaderComponent={catalogHeader} ListHeaderComponentStyle={styles.listHeader} data={filtered} numColumns={2} keyExtractor={p => String(p.id)} columnWrapperStyle={styles.row} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.primary}/>} ListEmptyComponent={<SoftAppear style={styles.emptyCard}><View style={styles.emptyIcon}><Icon name={query ? 'magnify-close' : 'package-variant-closed'} size={31} color={colors.primary}/></View><Text style={styles.emptyTitle}>{query ? 'No encontramos coincidencias' : 'Próximamente más servicios'}</Text><Text style={styles.empty}>{query ? 'Probá con otra palabra o limpiá la búsqueda.' : 'Estamos preparando el catálogo. Deslizá hacia abajo para actualizar.'}</Text>{!!query && <TouchableOpacity style={styles.clearButton} onPress={() => setQuery('')}><Text style={styles.clearButtonText}>Limpiar búsqueda</Text></TouchableOpacity>}</SoftAppear>} renderItem={({ item, index }) => <FadeInView index={index} style={styles.cardSlot}><TouchableOpacity activeOpacity={.84} style={styles.card} onPress={() => navigation.navigate('ProductDetail', { product: item })}>
+      <Animated.FlatList<Product> style={styles.catalogList} onScroll={handleCatalogScroll} scrollEventThrottle={16} ListHeaderComponent={catalogHeader} ListHeaderComponentStyle={styles.listHeader} data={filtered} numColumns={2} keyExtractor={p => String(p.id)} columnWrapperStyle={styles.row} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.primary}/>} ListEmptyComponent={<SoftAppear style={styles.emptyCard}><View style={styles.emptyIcon}><Icon name={query ? 'magnify-close' : 'package-variant-closed'} size={31} color={colors.primary}/></View><Text style={styles.emptyTitle}>{query ? 'No encontramos coincidencias' : copy.empty}</Text><Text style={styles.empty}>{query ? 'Probá con otra palabra o limpiá la búsqueda.' : 'Estamos preparando el catálogo. Deslizá hacia abajo para actualizar.'}</Text>{!!query && <TouchableOpacity style={styles.clearButton} onPress={() => setQuery('')}><Text style={styles.clearButtonText}>Limpiar búsqueda</Text></TouchableOpacity>}</SoftAppear>} renderItem={({ item, index }) => <FadeInView index={index} style={styles.cardSlot}><TouchableOpacity activeOpacity={.84} style={styles.card} onPress={() => navigation.navigate('ProductDetail', { product: item })}>
         {item.image ? <Image source={{ uri: item.image }} style={styles.image} fadeDuration={220}/> : <View style={[styles.image, styles.placeholder]}><Icon name="image-outline" size={35} color={colors.muted}/></View>}
-        <View style={styles.cardBody}>{item.category && <View style={styles.categoryPill}><Text style={styles.categoryPillText}>{item.category}</Text></View>}<Text style={styles.name} numberOfLines={2}>{item.name}</Text><Text style={styles.description} numberOfLines={2}>{item.description}</Text><View style={styles.cardBottom}><View><Text style={styles.from}>{item.offerPrice ? 'OFERTA' : 'DESDE'}</Text><Text style={styles.price}>{formatPrice(item.offerPrice ?? item.price)}</Text></View><View style={styles.arrow}><Icon name="arrow-right" size={18} color="#fff"/></View></View><Text style={styles.time}><Icon name="clock-outline" size={11} color={colors.muted}/> {item.timeEstimate}</Text></View>
+        <View style={styles.cardBody}>{item.category && <View style={styles.categoryPill}><Text style={styles.categoryPillText}>{item.category}</Text></View>}<Text style={styles.name} numberOfLines={2}>{item.name}</Text><Text style={styles.description} numberOfLines={2}>{item.description}</Text>{(() => { const state = getProductDisplayState(item); return <View style={styles.cardBottom}><View>{state === 'purchasable' ? <><Text style={styles.from}>{item.offerPrice ? 'OFERTA' : 'DESDE'}</Text><Text style={styles.price}>{formatPrice(item.offerPrice ?? item.price ?? 0)}</Text></> : state === 'quote' ? <><Text style={styles.from}>PRECIO</Text><Text style={styles.quoteLabel}>A cotizar</Text></> : <><Text style={styles.from}>PRECIO</Text><Text style={styles.unavailableLabel}>No disponible</Text></>}</View><View style={[styles.arrow, state !== 'purchasable' && styles.arrowAlt]}>{state === 'quote' ? <Text style={styles.quoteCta}>Cotizar</Text> : <Icon name={state === 'purchasable' ? 'arrow-right' : 'information-outline'} size={18} color="#fff"/>}</View></View>; })()}<Text style={styles.time}><Icon name="clock-outline" size={11} color={colors.muted}/> {item.timeEstimate}</Text></View>
       </TouchableOpacity></FadeInView>}/>}
     <BottomNav active="Catalog" />
   </AppBackground>;
 }
 
 const styles = StyleSheet.create({
+  sectionSwitch: { marginHorizontal: 20, marginTop: 6, padding: 4, borderRadius: 18, backgroundColor: 'rgba(255,255,255,.78)', borderWidth: 1, borderColor: '#fff', flexDirection: 'row', ...shadow }, sectionOption: { flex: 1, minHeight: 42, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, sectionOptionActive: { backgroundColor: colors.primary }, sectionOptionText: { color: colors.muted, fontSize: 13, fontWeight: '800' }, sectionOptionTextActive: { color: '#fff' },
+  quoteLabel: { fontSize: 16, color: colors.primaryDark, fontWeight: '900', marginTop: 2 }, unavailableLabel: { fontSize: 14, color: colors.muted, fontWeight: '800', marginTop: 2 }, arrowAlt: { width: undefined, paddingHorizontal: 9, minWidth: 34 }, quoteCta: { color: '#fff', fontSize: 11, fontWeight: '900' },
   header: { height: 68, paddingHorizontal: 20, paddingTop: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, brandCrop: { width: 172, height: 48, overflow: 'hidden' }, brandLogo: { position: 'absolute', width: 172, height: 194, top: -58, left: 0, resizeMode: 'contain' }, cartSlot: { width: 47, height: 47 }, listHeader: { marginHorizontal: -20 }, intro: { paddingHorizontal: 20, paddingTop: 9 }, eyebrow: { color: colors.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.7 }, title: { fontSize: 31, color: colors.ink, fontWeight: '900', letterSpacing: -1, marginTop: 4 }, subtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5, maxWidth: 360 },
   cart: { width: 47, height: 47, borderRadius: 16, backgroundColor: 'rgba(255,255,255,.7)', borderWidth: 1, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' }, cartDot: { position: 'absolute', minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, right: -2, top: -3, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }, cartCount: { color: '#fff', fontSize: 9, fontWeight: '900' },
   search: { marginHorizontal: 20, marginTop: 16, height: 54, borderRadius: 18, paddingHorizontal: 16, backgroundColor: 'rgba(255,255,255,.82)', borderWidth: 1, borderColor: '#fff', flexDirection: 'row', alignItems: 'center', ...shadow }, searchInput: { flex: 1, marginHorizontal: 10, color: colors.ink },

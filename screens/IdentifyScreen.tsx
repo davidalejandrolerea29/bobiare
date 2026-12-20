@@ -10,6 +10,7 @@ import { FadeInView, SoftAppear } from '../components/MotionUI';
 import { colors } from '../theme';
 import { PhotoAnalysis, RootStackParamList } from '../types/types';
 import { analyzePiecePhoto, getErrorMessage, getProduct, getStatusCode } from '../utils/api';
+import { getProductDisplayState } from '../utils/catalog';
 
 type PhotoSource = 'camera' | 'library';
 
@@ -84,9 +85,14 @@ export default function IdentifyScreen() {
     }
     setOpeningService(true);
     try {
-      const product = analysis.suggestedProduct?.name
-        ? analysis.suggestedProduct
-        : await getProduct(analysis.suggestedProductId);
+      // Se usa el detalle del servidor para conocer precio, quote_only y fiscal_concept actuales.
+      let product;
+      try {
+        product = await getProduct(analysis.suggestedProductId);
+      } catch (detailError) {
+        if (!analysis.suggestedProduct?.name) throw detailError;
+        product = analysis.suggestedProduct;
+      }
       navigation.navigate('ProductDetail', { product });
     } catch (error) {
       Toast.show({ type: 'error', text1: getErrorMessage(error, 'No pudimos abrir el servicio sugerido') });
@@ -94,6 +100,8 @@ export default function IdentifyScreen() {
       setOpeningService(false);
     }
   };
+
+  const suggestedQuote = !!analysis?.suggestedProduct && getProductDisplayState(analysis.suggestedProduct) === 'quote';
 
   const photoSize = photo?.fileSize
     ? `${(photo.fileSize / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
@@ -139,9 +147,9 @@ export default function IdentifyScreen() {
           <View style={styles.resultTop}><View style={styles.resultIcon}><Icon name="check-decagram" size={27} color={colors.primary}/></View><View style={styles.resultHeading}><Text style={styles.resultEyebrow}>COINCIDENCIA {analysis.confidence}%</Text><Text style={styles.resultTitle}>{analysis.pieceName}</Text></View></View>
           <Text style={styles.resultText}>{analysis.description}</Text>
           {!!analysis.detectedDamage.length && <View style={styles.damageList}>{analysis.detectedDamage.map(damage => <View key={damage} style={styles.damagePill}><Icon name="alert-circle-outline" size={14} color={colors.primary}/><Text style={styles.damageText}>{damage}</Text></View>)}</View>}
-          <View style={styles.service}><Text style={styles.serviceLabel}>SERVICIO SUGERIDO</Text><Text style={styles.serviceTitle}>{analysis.suggestedService}</Text></View>
+          <View style={styles.service}><Text style={styles.serviceLabel}>{suggestedQuote ? 'SUGERENCIA A COTIZAR' : 'SERVICIO SUGERIDO'}</Text><Text style={styles.serviceTitle}>{analysis.suggestedService}</Text></View>
           <Text style={styles.disclaimer}>{analysis.disclaimer || 'Esta sugerencia es orientativa. Un especialista confirmará la clasificación antes de comenzar.'}</Text>
-          <PrimaryButton title={openingService ? 'Abriendo servicio…' : analysis.suggestedProductId ? 'Ver servicio sugerido' : 'Explorar catálogo'} icon="arrow-right" disabled={openingService} onPress={openSuggestedService}/>
+          <PrimaryButton title={openingService ? 'Abriendo servicio…' : analysis.suggestedProductId ? (suggestedQuote ? 'Ver cotización' : 'Ver sugerencia') : 'Explorar catálogo'} icon="arrow-right" disabled={openingService} onPress={openSuggestedService}/>
         </GlassCard></FadeInView>}
       </ScrollView>
       <BottomNav active="Identify"/>

@@ -29,12 +29,17 @@ export type SelectedAttribute = {
   hex_value?: string | null;
 };
 
+export type CatalogSection = 'tienda' | 'servicios';
+
 export type Product = {
   id: number;
   name: string;
   description: string;
-  price: number;
+  /** null = artículo a cotizar (backend: price null). Nunca tratar como 0. */
+  price: number | null;
   offerPrice?: number | null;
+  fiscalConcept?: 'goods' | 'service' | null;
+  quoteOnly?: boolean;
   image: string;
   images: string[];
   category?: string;
@@ -167,8 +172,9 @@ export type RootStackParamList = {
   Orders: OrdersRouteParams;
   Profile: undefined;
   AdminDashboard: undefined;
-  Catalog: undefined;
+  Catalog: { section?: CatalogSection } | undefined;
   ProductDetail: { product: Product };
+  QuoteRequest: { product: Product };
   Cart: undefined;
   Checkout: undefined;
   ThankYou: { orderDetails: CheckoutDetails };

@@ -2,6 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { ApiRole, ApiUser, Cart, CartItem, DeliveryTime, Order, PhotoAnalysis, Product, ProductAttributeType, SelectedAttribute } from '../types/types';
 import { setAuthState } from './authState';
+import {
+  CATALOG_MOCKS_ENABLED,
+  mockCatalogData,
+  mockCatalogList,
+  mockProductDetail,
+  mockRequestQuote,
+} from './catalogMocks';
 
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') ||
@@ -121,6 +128,18 @@ const number = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+/**
+ * Precio que puede faltar: null/undefined/'' quedan en null (nunca 0).
+ * Acepta números y strings numéricos como "125.00". Si el valor no es
+ * numérico devuelve null.
+ */
+export const nullableNumber = (value: unknown): number | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(String(value).trim().replace(',', '.'));
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 const arrayPayload = (payload: any, keys: string[]) => {
   let value = payload;
   for (const key of keys) {
@@ -172,8 +191,22 @@ export const normalizeProduct = (raw: any): Product => {
     id: number(raw.id),
     name: raw.name || '',
     description: raw.description || '',
-    price: number(raw.price),
-    offerPrice: raw.offer_price == null ? null : number(raw.offer_price),
+    price: nullableNumber(raw.price),
+    offerPrice: nullableNumber(raw.offer_price),
+    fiscalConcept: raw.fiscal_concept === 'goods' || raw.fiscal_concept === 'service'
+      ? raw.fiscal_concept
+      : raw.fiscalConcept === 'goods' || raw.fiscalConcept === 'service'
+        ? raw.fiscalConcept
+        : null,
+    quoteOnly: raw.quote_only === true || raw.quote_only === 1 || raw.quote_only === '1' || raw.quote_only === 'true'
+      ? true
+      : raw.quote_only === false || raw.quote_only === 0 || raw.quote_only === '0' || raw.quote_only === 'false'
+        ? false
+        : raw.quoteOnly === true
+          ? true
+          : raw.price === null
+            ? true
+            : undefined,
     image: images[0] || '',
     images,
     category: raw.category?.name || (typeof raw.categories?.[0] === 'string' ? raw.categories[0] : raw.categories?.[0]?.name || raw.categories?.[0]?.description) || raw.category_name,
@@ -271,7 +304,9 @@ export const getStatusCode = (error: unknown) =>
   (error as AxiosError)?.response?.status;
 
 export async function getCatalogData() {
-  const { data } = await api.get('/products/get-data-products');
+  const { data } = CATALOG_MOCKS_ENABLED
+    ? { data: await mockCatalogData() }
+    : await api.get('/products/get-data-products');
   return {
     categories: arrayPayload(data, ['categories', 'data']).map((raw: any) => ({
       id: number(raw.id),
@@ -283,8 +318,8 @@ export async function getCatalogData() {
 
 export async function getProducts() {
   const [{ data }, cachedProducts] = await Promise.all([
-    api.get('/products/all-products'),
-    readCatalogCache(),
+    CATALOG_MOCKS_ENABLED ? mockCatalogList().then(data => ({ data })) : api.get('/products/all-products'),
+    CATALOG_MOCKS_ENABLED ? Promise.resolve([] as Product[]) : readCatalogCache(),
   ]);
   const summaries = arrayPayload(data, ['products', 'data']);
   const cachedById = new Map(cachedProducts.map(product => [product.id, product]));
@@ -319,7 +354,7 @@ export async function hydrateProducts(
   };
 
   await Promise.all(Array.from({ length: Math.min(4, products.length) }, worker));
-  if (successes) {
+  if (successes && !CATALOG_MOCKS_ENABLED) {
     catalogCacheSavedAt = Date.now();
     await AsyncStorage.setItem(STORAGE_KEYS.catalog, JSON.stringify({
       savedAt: catalogCacheSavedAt,
@@ -330,7 +365,9 @@ export async function hydrateProducts(
 }
 
 export async function getProduct(id: number) {
-  const { data } = await api.get(`/products/product/${id}`);
+  const { data } = CATALOG_MOCKS_ENABLED
+    ? { data: await mockProductDetail(id) }
+    : await api.get(`/products/product/${id}`);
   const rawProduct = data.product || data.data || data;
   const selectedCategories = Array.isArray(data.categories)
     ? data.categories.filter((item: any) => item.selected !== false).map((item: any) => ({ id: item.id, name: item.name || item.description }))
@@ -384,6 +421,104 @@ export async function analyzePiecePhoto(asset: {
   };
 }
 
+// Se usa axios.post directo (sin interceptores): la cotización es pública y no debe
+// enviar el token de sesión ni disparar el cierre de sesión ante un 401.
+export type QuoteRequestPayload = {
+  name: string;
+  email: string;
+  message: string;
+  locality?: string;
+};
+
+export type QuoteFieldErrors = Partial<Record<'name' | 'email' | 'message' | 'locality', string>>;
+
+export type QuoteRequestResult =
+  | { ok: true; status: 201; id: number }
+  | {
+    ok: false;
+    status: number | null;
+    kind: 'conflict' | 'validation' | 'rate_limited' | 'not_found' | 'network' | 'unknown';
+    message: string;
+    fieldErrors: QuoteFieldErrors;
+  };
+
+const firstMessage = (value: unknown): string | undefined => {
+  if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : undefined;
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
+ * POST /products/{product}/quotes (público).
+ * 201 { id } | 409 ya no requiere cotización | 422 validación | 429 límite | 404 inexistente.
+ */
+export async function requestProductQuote(
+  productId: number,
+  payload: QuoteRequestPayload,
+): Promise<QuoteRequestResult> {
+  const body: Record<string, string> = {
+    name: payload.name.trim(),
+    email: payload.email.trim().toLowerCase(),
+    message: payload.message.trim(),
+  };
+  if (payload.locality?.trim()) body.locality = payload.locality.trim();
+
+  try {
+    const { data, status } = CATALOG_MOCKS_ENABLED
+      ? { data: await mockRequestQuote(productId, body as { message: string }), status: 201 }
+      : await axios.post(`${API_BASE_URL}/products/${productId}/quotes`, body, {
+        timeout: 20000,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      });
+    return { ok: true, status: 201, id: number(data?.id) || number(status && data?.data?.id) };
+  } catch (error) {
+    const response = (error as AxiosError<any>)?.response;
+    const status = response?.status ?? null;
+    const data = response?.data;
+    const backendMessage = typeof data?.message === 'string' ? data.message : undefined;
+
+    if (status === 422) {
+      const errors = data?.errors && typeof data.errors === 'object' ? data.errors : {};
+      const fieldErrors: QuoteFieldErrors = {};
+      (['name', 'email', 'message', 'locality'] as const).forEach(field => {
+        const message = firstMessage(errors[field]);
+        if (message) fieldErrors[field] = message;
+      });
+      return {
+        ok: false, status, kind: 'validation', fieldErrors,
+        message: 'Revisá los datos marcados e intentá de nuevo.',
+      };
+    }
+    if (status === 409) {
+      return {
+        ok: false, status, kind: 'conflict', fieldErrors: {},
+        message: backendMessage || 'Este artículo ya no requiere cotización.',
+      };
+    }
+    if (status === 429) {
+      return {
+        ok: false, status, kind: 'rate_limited', fieldErrors: {},
+        message: 'Enviaste varias consultas seguidas. Podés mandar hasta 5 por minuto; esperá un momento e intentá de nuevo.',
+      };
+    }
+    if (status === 404) {
+      return {
+        ok: false, status, kind: 'not_found', fieldErrors: {},
+        message: 'Este artículo ya no está disponible en el catálogo.',
+      };
+    }
+    if (status === null) {
+      return {
+        ok: false, status, kind: 'network', fieldErrors: {},
+        message: 'No pudimos enviar tu consulta. Revisá tu conexión e intentá de nuevo.',
+      };
+    }
+    return {
+      ok: false, status, kind: 'unknown', fieldErrors: {},
+      message: getErrorMessage(error, 'No pudimos enviar tu consulta. Intentá de nuevo.'),
+    };
+  }
+}
+
 export async function getCart() {
   const { data } = await api.get('/cart');
   if (data.guest_token) {
@@ -395,7 +530,7 @@ export async function getCart() {
 export async function addCartItem(payload: {
   product_id: number;
   delivery_time_id: number;
-  piece_description: string;
+  piece_description?: string;
   quantity: number;
   selected_attributes?: SelectedAttribute[];
 }) {

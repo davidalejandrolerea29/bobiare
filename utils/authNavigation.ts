@@ -1,13 +1,15 @@
 import type {NavigationProp} from '@react-navigation/native';
 import {Platform} from 'react-native';
-import type {ApiUser, RootStackParamList} from '../types/types';
+import type {ApiUser, Product, RootStackParamList} from '../types/types';
 import Toast from './notify';
 
 export function finishLogin(
   navigation: NavigationProp<RootStackParamList>,
   user: ApiUser,
-  returnToCheckout = false,
+  returnTo: boolean | {returnToCheckout?: boolean; returnToQuote?: Product} = false,
 ) {
+  const returnToCheckout = typeof returnTo === 'boolean' ? returnTo : !!returnTo?.returnToCheckout;
+  const returnToQuote = typeof returnTo === 'boolean' ? undefined : returnTo?.returnToQuote;
   Toast.show({
     type: 'success',
     text1: `Bienvenido${user.name ? `, ${user.name}` : ''}`,
@@ -16,6 +18,18 @@ export function finishLogin(
 
   if (returnToCheckout) {
     navigation.reset({index: 1, routes: [{name: 'Cart'}, {name: 'Checkout'}]});
+    return;
+  }
+
+  if (returnToQuote) {
+    navigation.reset({
+      index: 2,
+      routes: [
+        {name: 'Catalog'},
+        {name: 'ProductDetail', params: {product: returnToQuote}},
+        {name: 'QuoteRequest', params: {product: returnToQuote}},
+      ],
+    });
     return;
   }
 

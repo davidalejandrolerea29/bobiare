@@ -30,7 +30,7 @@ export default function LoginScreen({ navigation, route }: { navigation: Navigat
     setLoading(true);
     try {
       const user = await login(email.trim().toLowerCase(), password);
-      finishLogin(navigation, user, route.params?.returnToCheckout);
+      finishLogin(navigation, user, route.params);
     } catch (error) {
       Toast.show({ type: 'error', text1: getErrorMessage(error, 'No se pudo iniciar sesión') });
     } finally {
@@ -48,8 +48,8 @@ export default function LoginScreen({ navigation, route }: { navigation: Navigat
       <TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}><Text style={styles.forgot}>¿Olvidaste tu contraseña?</Text></TouchableOpacity>
       <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>{loading ? <ActivityIndicator color="#fff"/> : <><Text style={styles.buttonText}>Ingresar</Text><Icon name="arrow-right" size={20} color="#fff"/></>}</TouchableOpacity>
       <View style={styles.divider}><View style={styles.line}/><Text style={styles.or}>O</Text><View style={styles.line}/></View>
-      <AppleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params?.returnToCheckout)} />
-      <GoogleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params?.returnToCheckout)} />
+      <AppleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params)} />
+      <GoogleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params)} />
       <TouchableOpacity style={[styles.register, styles.registerSpacing]} disabled={loading} onPress={() => navigation.navigate('Register', route.params)}><Text style={styles.registerText}>Crear una cuenta</Text></TouchableOpacity>
       <TouchableOpacity style={styles.adminDemo} onPress={() => navigation.navigate('Catalog')}><Icon name="view-grid-outline" size={16} color={colors.muted}/><Text style={styles.adminDemoText}>Ver catálogo sin iniciar sesión</Text></TouchableOpacity>
     </GlassCard></FadeInView>

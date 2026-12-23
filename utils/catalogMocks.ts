@@ -3,6 +3,7 @@ import { Product } from '../types/types';
 /**
  * Capa de mocks para desarrollar Tienda / Servicios / Cotizar mientras el
  * backend work/bobiare-catalog-quotes no está publicado en testing.
+ * La cotización exige sesión también con mocks (igual que work/bobiare-quote-account).
  *
  * Activación: EXPO_PUBLIC_USE_CATALOG_MOCKS=1 (desactivada por defecto).
  *
@@ -158,7 +159,6 @@ export async function mockRequestQuote(productId: number, payload: { message: st
     throw mockHttpError(422, {
       message: 'The given data was invalid.',
       errors: {
-        email: ['El email no es válido.'],
         message: ['Contanos qué necesitás cotizar.'],
       },
     });

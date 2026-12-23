@@ -163,8 +163,8 @@ export type ClientTabsParamList = {
 
 export type RootStackParamList = {
   Launch: undefined;
-  Login: { returnToCheckout?: boolean } | undefined;
-  Register: { returnToCheckout?: boolean } | undefined;
+  Login: { returnToCheckout?: boolean; returnToQuote?: Product } | undefined;
+  Register: { returnToCheckout?: boolean; returnToQuote?: Product } | undefined;
   ForgotPassword: undefined;
   MainTabs: NavigatorScreenParams<ClientTabsParamList> | undefined;
   ClientHome: undefined;

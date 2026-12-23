@@ -105,8 +105,8 @@ export default function RegisterScreen({ navigation, route }: {
           </SoftAppear>
 
           <FadeInView style={styles.form}>
-            <AppleSignInButton mode="signUp" disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params?.returnToCheckout)} />
-            <GoogleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params?.returnToCheckout)} />
+            <AppleSignInButton mode="signUp" disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params)} />
+            <GoogleSignInButton disabled={loading} pendingRef={pending} onLoadingChange={setLoading} onAuthenticated={user => finishLogin(navigation, user, route.params)} />
             <Text style={styles.separator}>O registrate con tu correo</Text>
             <RegistrationField
               label="Nombre completo"

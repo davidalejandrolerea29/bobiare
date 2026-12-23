@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
-import { RootStackParamList } from '../types/types';
+import { ApiUser, RootStackParamList } from '../types/types';
 import { AppBackground, GlassCard, PrimaryButton } from '../components/GlassUI';
 import { colors } from '../theme';
 import { getStoredUser, isAuthenticated, QuoteFieldErrors, requestProductQuote } from '../utils/api';
@@ -11,22 +11,14 @@ import { getStoredUser, isAuthenticated, QuoteFieldErrors, requestProductQuote }
 type QuoteRoute = RouteProp<RootStackParamList, 'QuoteRequest'>;
 type Navigation = StackNavigationProp<RootStackParamList, 'QuoteRequest'>;
 
-const LIMITS = { name: 120, email: 190, locality: 120, message: 2000 };
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LIMITS = { locality: 120, message: 2000 };
 
-type Form = { name: string; email: string; locality: string; message: string };
+type Form = { locality: string; message: string };
 
 export function validateQuoteForm(form: Form): QuoteFieldErrors {
   const errors: QuoteFieldErrors = {};
-  const name = form.name.trim();
-  const email = form.email.trim();
   const locality = form.locality.trim();
   const message = form.message.trim();
-  if (!name) errors.name = 'Ingresá tu nombre.';
-  else if (name.length > LIMITS.name) errors.name = `El nombre puede tener hasta ${LIMITS.name} caracteres.`;
-  if (!email) errors.email = 'Ingresá tu email.';
-  else if (!EMAIL_RE.test(email)) errors.email = 'Ingresá un email válido.';
-  else if (email.length > LIMITS.email) errors.email = `El email puede tener hasta ${LIMITS.email} caracteres.`;
   if (locality.length > LIMITS.locality) errors.locality = `La localidad puede tener hasta ${LIMITS.locality} caracteres.`;
   if (!message) errors.message = 'Contanos qué necesitás cotizar.';
   else if (message.length > LIMITS.message) errors.message = `El mensaje puede tener hasta ${LIMITS.message} caracteres.`;
@@ -36,30 +28,30 @@ export function validateQuoteForm(form: Form): QuoteFieldErrors {
 export default function QuoteRequestScreen() {
   const { product } = useRoute<QuoteRoute>().params;
   const navigation = useNavigation<Navigation>();
-  const [form, setForm] = useState<Form>({ name: '', email: '', locality: '', message: '' });
+  const [form, setForm] = useState<Form>({ locality: '', message: '' });
   const [errors, setErrors] = useState<QuoteFieldErrors>({});
   const [notice, setNotice] = useState<{ kind: 'conflict' | 'error'; text: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [sentId, setSentId] = useState<number | null>(null);
+  // La cotización exige cuenta: undefined = verificando, null = sin sesión.
+  const [account, setAccount] = useState<ApiUser | null | undefined>(undefined);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true;
     (async () => {
       try {
-        if (!(await isAuthenticated())) return;
-        const user = await getStoredUser();
-        if (!active || !user) return;
-        setForm(current => ({
-          ...current,
-          name: current.name || user.name || '',
-          email: current.email || user.email || '',
-        }));
+        const loggedIn = await isAuthenticated();
+        const user = loggedIn ? await getStoredUser() : null;
+        if (active) setAccount(loggedIn && user ? user : null);
       } catch {
-        // Sin sesión se completa a mano.
+        if (active) setAccount(null);
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, []));
+
+  const goToLogin = () => navigation.navigate('Login', { returnToQuote: product });
 
   const update = (key: keyof Form) => (text: string) => {
     setForm(current => ({ ...current, [key]: text }));
@@ -80,6 +72,11 @@ export default function QuoteRequestScreen() {
 
     if (result.ok) {
       setSentId(result.id);
+      return;
+    }
+    if (result.kind === 'unauthenticated') {
+      setAccount(null);
+      setSessionNotice(result.message);
       return;
     }
     if (result.kind === 'validation') {
@@ -129,16 +126,32 @@ export default function QuoteRequestScreen() {
             <View style={styles.numberBox}><Text style={styles.numberLabel}>NÚMERO DE CONSULTA</Text><Text style={styles.number}>#{sentId}</Text></View>
             <PrimaryButton title="Volver al artículo" icon="arrow-left" onPress={goBack}/>
           </GlassCard>
+        ) : account === undefined ? (
+          <ActivityIndicator size="large" color={colors.primary} style={styles.loading}/>
+        ) : account === null ? (
+          <GlassCard style={styles.confirm}>
+            <View style={styles.confirmIcon}><Icon name="account-lock-outline" size={40} color={colors.primary}/></View>
+            <Text style={styles.confirmTitle}>Iniciá sesión para cotizar</Text>
+            <Text style={styles.confirmText}>{sessionNotice || <>Para pedir la cotización de <Text style={styles.bold}>{product.name}</Text> necesitás una cuenta. El equipo comercial te va a responder al email de tu cuenta.</>}</Text>
+            <View style={styles.loginButton}><PrimaryButton title="Iniciar sesión" icon="login" onPress={goToLogin}/></View>
+            <TouchableOpacity onPress={goBack}><Text style={styles.backLink}>Volver al artículo</Text></TouchableOpacity>
+          </GlassCard>
         ) : (
           <>
             <GlassCard style={styles.product}>
               <Text style={styles.eyebrow}>ARTÍCULO A COTIZAR</Text>
               <Text style={styles.productName}>{product.name}</Text>
-              <Text style={styles.productNote}>Completá tus datos y contanos qué necesitás. No hace falta iniciar sesión.</Text>
+              <Text style={styles.productNote}>Contanos qué necesitás. Te vamos a responder al email de tu cuenta.</Text>
             </GlassCard>
 
-            {input('name', 'Nombre *', { placeholder: 'Tu nombre', autoCapitalize: 'words', textContentType: 'name' })}
-            {input('email', 'Email *', { placeholder: 'tu@email.com', autoCapitalize: 'none', keyboardType: 'email-address', textContentType: 'emailAddress' })}
+            <View style={styles.account}>
+              <Icon name="account-circle-outline" size={22} color={colors.primary}/>
+              <View style={styles.accountCopy}>
+                <Text style={styles.accountLabel}>COTIZÁS COMO</Text>
+                <Text style={styles.accountName}>{account.name}</Text>
+                <Text style={styles.accountEmail}>{account.email}</Text>
+              </View>
+            </View>
             {input('locality', 'Localidad (opcional)', { placeholder: 'Ej.: Formosa' })}
             {input('message', 'Mensaje *', {
               placeholder: 'Contanos qué necesitás, medidas, cantidad, estado de la pieza...',
@@ -195,6 +208,14 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.ink, fontSize: 12, lineHeight: 18 },
   noticeLink: { color: colors.primary, fontWeight: '900', marginTop: 6, fontSize: 12 },
   submit: { marginTop: 20 },
+  loading: { marginTop: 40 },
+  loginButton: { marginTop: 20, marginBottom: 14 },
+  backLink: { color: colors.primary, fontWeight: '900', fontSize: 13, textAlign: 'center' },
+  account: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, marginBottom: 16, borderRadius: 16, backgroundColor: 'rgba(255,255,255,.7)' },
+  accountCopy: { flex: 1 },
+  accountLabel: { color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
+  accountName: { color: colors.ink, fontSize: 14, fontWeight: '900', marginTop: 2 },
+  accountEmail: { color: colors.muted, fontSize: 12, marginTop: 1 },
   confirm: { padding: 22, alignItems: 'stretch' },
   confirmIcon: { alignSelf: 'center', marginBottom: 10 },
   confirmTitle: { color: colors.ink, fontSize: 22, fontWeight: '900', textAlign: 'center' },

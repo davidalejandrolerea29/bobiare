@@ -1,4 +1,5 @@
 import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeProduct, nullableNumber } from '../utils/api';
 import {
   getCatalogSection,
@@ -78,18 +79,15 @@ describe('utils/catalog', () => {
 });
 
 describe('validateQuoteForm', () => {
-  test('valida obligatorios, email y largos', () => {
-    expect(validateQuoteForm({ name: '', email: '', locality: '', message: '' })).toEqual({
-      name: 'Ingresá tu nombre.',
-      email: 'Ingresá tu email.',
+  test('valida el mensaje obligatorio y los largos', () => {
+    expect(validateQuoteForm({ locality: '', message: '' })).toEqual({
       message: 'Contanos qué necesitás cotizar.',
     });
-    expect(validateQuoteForm({ name: 'Ana', email: 'mal', locality: '', message: 'Hola' }).email).toBe('Ingresá un email válido.');
-    expect(validateQuoteForm({ name: 'a'.repeat(121), email: 'a@b.com', locality: 'x'.repeat(121), message: 'Hola' })).toMatchObject({
-      name: expect.any(String),
+    expect(validateQuoteForm({ locality: 'x'.repeat(121), message: 'a'.repeat(2001) })).toMatchObject({
       locality: expect.any(String),
+      message: expect.any(String),
     });
-    expect(validateQuoteForm({ name: 'Ana', email: 'ana@example.org', locality: 'Formosa', message: 'Quiero cotizar' })).toEqual({});
+    expect(validateQuoteForm({ locality: 'Formosa', message: 'Quiero cotizar' })).toEqual({});
   });
 });
 
@@ -129,14 +127,33 @@ describe('requestProductQuote contra el backend', () => {
     requestProductQuote = require('../utils/api').requestProductQuote;
   });
   afterAll(() => post.mockRestore());
-  beforeEach(() => post.mockReset());
+  beforeEach(async () => {
+    post.mockReset();
+    await AsyncStorage.clear();
+    await AsyncStorage.multiSet([
+      ['bobiare.access_token', 'token-cuenta'],
+      ['bobiare.token_expires_at', String(Date.now() + 3600_000)],
+    ]);
+  });
 
-  const payload = { name: ' Ana ', email: 'Ana@Example.org', message: ' Quiero cotizar ', locality: '' };
+  const payload = { message: ' Quiero cotizar ', locality: '' };
 
-  test('201 devuelve el id y envía el payload limpio sin locality vacía', async () => {
+  test('201 devuelve el id, envía el token y solo mensaje y localidad', async () => {
     post.mockResolvedValue({ status: 201, data: { id: 42 } });
     await expect(requestProductQuote(7, payload)).resolves.toEqual({ ok: true, status: 201, id: 42 });
-    expect(post).toHaveBeenCalledWith('https://bobiare.n7softwares.com/api/v1/products/7/quotes', { name: 'Ana', email: 'ana@example.org', message: 'Quiero cotizar' }, expect.objectContaining({ headers: expect.not.objectContaining({ Authorization: expect.anything() }) }));
+    expect(post).toHaveBeenCalledWith('https://bobiare.n7softwares.com/api/v1/products/7/quotes', { message: 'Quiero cotizar' }, expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token-cuenta' }) }));
+  });
+
+  test('sin sesión no llama al backend y pide iniciar sesión', async () => {
+    await AsyncStorage.clear();
+    await expect(requestProductQuote(7, payload)).resolves.toMatchObject({ ok: false, status: 401, kind: 'unauthenticated' });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test('401 del backend cierra la sesión guardada y pide iniciar sesión', async () => {
+    post.mockRejectedValue(httpError(401, { message: 'Unauthenticated.' }));
+    await expect(requestProductQuote(7, payload)).resolves.toMatchObject({ ok: false, status: 401, kind: 'unauthenticated' });
+    expect(await AsyncStorage.getItem('bobiare.access_token')).toBeNull();
   });
 
   test('409', async () => {
@@ -147,10 +164,10 @@ describe('requestProductQuote contra el backend', () => {
   });
 
   test('422 con errores por campo', async () => {
-    post.mockRejectedValue(httpError(422, { message: 'invalid', errors: { email: ['El email no es válido.'], name: ['Obligatorio'] } }));
+    post.mockRejectedValue(httpError(422, { message: 'invalid', errors: { message: ['Obligatorio'], locality: ['Muy larga'] } }));
     await expect(requestProductQuote(7, payload)).resolves.toMatchObject({
       ok: false, status: 422, kind: 'validation',
-      fieldErrors: { email: 'El email no es válido.', name: 'Obligatorio' },
+      fieldErrors: { message: 'Obligatorio', locality: 'Muy larga' },
     });
   });
 
@@ -183,9 +200,16 @@ describe('requestProductQuote con mocks', () => {
     else process.env.EXPO_PUBLIC_USE_CATALOG_MOCKS = OLD;
     jest.resetModules();
   });
-  beforeEach(() => mocks.resetCatalogMocks());
+  beforeEach(async () => {
+    mocks.resetCatalogMocks();
+    const storage = require('@react-native-async-storage/async-storage');
+    await storage.multiSet([
+      ['bobiare.access_token', 'token-cuenta'],
+      ['bobiare.token_expires_at', String(Date.now() + 3600_000)],
+    ]);
+  });
 
-  const base = { name: 'Ana', email: 'ana@example.org', message: 'Quiero cotizar' };
+  const base = { message: 'Quiero cotizar' };
 
   test('el catálogo mock devuelve los 4 productos normalizados', async () => {
     const products = await api.getProducts();
@@ -196,7 +220,7 @@ describe('requestProductQuote con mocks', () => {
 
   test('201, 422, 429, 404 y red', async () => {
     await expect(api.requestProductQuote(9002, base)).resolves.toMatchObject({ ok: true, status: 201 });
-    await expect(api.requestProductQuote(9002, { ...base, message: '422' })).resolves.toMatchObject({ ok: false, kind: 'validation', fieldErrors: { email: expect.any(String) } });
+    await expect(api.requestProductQuote(9002, { ...base, message: '422' })).resolves.toMatchObject({ ok: false, kind: 'validation', fieldErrors: { message: expect.any(String) } });
     await expect(api.requestProductQuote(9002, { ...base, message: '429' })).resolves.toMatchObject({ ok: false, kind: 'rate_limited' });
     await expect(api.requestProductQuote(9002, { ...base, message: '404' })).resolves.toMatchObject({ ok: false, kind: 'not_found' });
     await expect(api.requestProductQuote(9002, { ...base, message: 'red' })).resolves.toMatchObject({ ok: false, kind: 'network' });

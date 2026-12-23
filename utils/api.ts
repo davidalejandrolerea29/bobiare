@@ -421,23 +421,23 @@ export async function analyzePiecePhoto(asset: {
   };
 }
 
-// Se usa axios.post directo (sin interceptores): la cotización es pública y no debe
-// enviar el token de sesión ni disparar el cierre de sesión ante un 401.
+// La cotización exige sesión (backend work/bobiare-quote-account):
+// POST /products/{product}/quotes con Authorization Bearer; el nombre y el
+// correo salen de la cuenta. Se usa axios.post directo para que un 401 no
+// dispare el reintento como invitado del interceptor (la URL empieza con /products).
 export type QuoteRequestPayload = {
-  name: string;
-  email: string;
   message: string;
   locality?: string;
 };
 
-export type QuoteFieldErrors = Partial<Record<'name' | 'email' | 'message' | 'locality', string>>;
+export type QuoteFieldErrors = Partial<Record<'message' | 'locality', string>>;
 
 export type QuoteRequestResult =
   | { ok: true; status: 201; id: number }
   | {
     ok: false;
     status: number | null;
-    kind: 'conflict' | 'validation' | 'rate_limited' | 'not_found' | 'network' | 'unknown';
+    kind: 'unauthenticated' | 'conflict' | 'validation' | 'rate_limited' | 'not_found' | 'network' | 'unknown';
     message: string;
     fieldErrors: QuoteFieldErrors;
   };
@@ -447,19 +447,36 @@ const firstMessage = (value: unknown): string | undefined => {
   return typeof value === 'string' ? value : undefined;
 };
 
+const SESSION_REQUIRED = 'Para pedir una cotización tenés que iniciar sesión.';
+const SESSION_EXPIRED = 'Tu sesión venció. Iniciá sesión nuevamente para enviar la cotización.';
+
+/** Token de la cuenta para cotizar, renovado si está por vencer. Null si no hay sesión. */
+async function getQuoteAccessToken(): Promise<string | null> {
+  if (loggingOut) return null;
+  const token = await AsyncStorage.getItem(STORAGE_KEYS.accessToken);
+  if (!token) return null;
+  const expiresAt = Number(await AsyncStorage.getItem(STORAGE_KEYS.tokenExpiresAt));
+  if (expiresAt && expiresAt - Date.now() < 60_000) {
+    return refreshAccessToken();
+  }
+  return token;
+}
+
 /**
- * POST /products/{product}/quotes (público).
- * 201 { id } | 409 ya no requiere cotización | 422 validación | 429 límite | 404 inexistente.
+ * POST /products/{product}/quotes (requiere sesión).
+ * 201 { id } | 401 sin sesión o sesión vencida | 409 ya no requiere cotización
+ * | 422 validación | 429 límite | 404 inexistente.
  */
 export async function requestProductQuote(
   productId: number,
   payload: QuoteRequestPayload,
 ): Promise<QuoteRequestResult> {
-  const body: Record<string, string> = {
-    name: payload.name.trim(),
-    email: payload.email.trim().toLowerCase(),
-    message: payload.message.trim(),
-  };
+  const token = await getQuoteAccessToken();
+  if (!token) {
+    return { ok: false, status: 401, kind: 'unauthenticated', fieldErrors: {}, message: SESSION_REQUIRED };
+  }
+
+  const body: Record<string, string> = { message: payload.message.trim() };
   if (payload.locality?.trim()) body.locality = payload.locality.trim();
 
   try {
@@ -467,7 +484,11 @@ export async function requestProductQuote(
       ? { data: await mockRequestQuote(productId, body as { message: string }), status: 201 }
       : await axios.post(`${API_BASE_URL}/products/${productId}/quotes`, body, {
         timeout: 20000,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
       });
     return { ok: true, status: 201, id: number(data?.id) || number(status && data?.data?.id) };
   } catch (error) {
@@ -476,10 +497,15 @@ export async function requestProductQuote(
     const data = response?.data;
     const backendMessage = typeof data?.message === 'string' ? data.message : undefined;
 
+    if (status === 401) {
+      await AsyncStorage.multiRemove([STORAGE_KEYS.accessToken, STORAGE_KEYS.tokenExpiresAt, STORAGE_KEYS.user]);
+      setAuthState(false);
+      return { ok: false, status, kind: 'unauthenticated', fieldErrors: {}, message: SESSION_EXPIRED };
+    }
     if (status === 422) {
       const errors = data?.errors && typeof data.errors === 'object' ? data.errors : {};
       const fieldErrors: QuoteFieldErrors = {};
-      (['name', 'email', 'message', 'locality'] as const).forEach(field => {
+      (['message', 'locality'] as const).forEach(field => {
         const message = firstMessage(errors[field]);
         if (message) fieldErrors[field] = message;
       });

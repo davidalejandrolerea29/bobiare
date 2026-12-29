@@ -178,5 +178,5 @@ export type RootStackParamList = {
   Cart: undefined;
   Checkout: undefined;
   ThankYou: { orderDetails: CheckoutDetails };
-  PaymentConfirmation: { orderId: number };
+  PaymentConfirmation: { orderId: number | string; returnRequestId?: number };
 };

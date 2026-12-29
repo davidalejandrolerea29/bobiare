@@ -7,13 +7,19 @@ import { AppBackground, GlassCard } from '../components/GlassUI';
 import { RootStackParamList } from '../types/types';
 import { colors, formatPrice } from '../theme';
 import { getErrorMessage, getOrder } from '../utils/api';
+import { useAuthState } from '../utils/authState';
+import { parseOrderId, rememberPaymentReturn } from '../utils/paymentReturn';
 
 type ConfirmationRoute = RouteProp<RootStackParamList, 'PaymentConfirmation'>;
 type Navigation = StackNavigationProp<RootStackParamList, 'PaymentConfirmation'>;
 
 export default function PaymentConfirmationScreen() {
-  const { orderId } = useRoute<ConfirmationRoute>().params;
+  const params = useRoute<ConfirmationRoute>().params;
+  // El link solo aporta el id; cualquier otro parámetro (status, etc.) se ignora.
+  const orderId = parseOrderId(params?.orderId);
+  const returnRequestId = params?.returnRequestId;
   const navigation = useNavigation<Navigation>();
+  const authenticated = useAuthState();
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('pending_payment');
@@ -21,8 +27,13 @@ export default function PaymentConfirmationScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (orderId === null) {
+      setLoading(false);
+      return;
+    }
     setError(null);
     try {
+      // El estado del pago siempre sale de la API con la sesión, nunca del link.
       const order = await getOrder(orderId);
       setStatus(order.status);
       setTotal(order.total);
@@ -33,12 +44,32 @@ export default function PaymentConfirmationScreen() {
     }
   }, [orderId]);
 
-  useEffect(() => { void refresh(); }, [attempt, refresh]);
+  useEffect(() => {
+    if (orderId !== null && authenticated === false) {
+      // Sin sesión: pedir login y volver a este pedido después.
+      rememberPaymentReturn(orderId);
+      navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+    }
+  }, [authenticated, navigation, orderId]);
+
+  useEffect(() => {
+    if (authenticated === false) return;
+    void refresh();
+  }, [attempt, authenticated, refresh, returnRequestId]);
+  useEffect(() => { setAttempt(0); }, [returnRequestId]);
   useEffect(() => {
     if (status !== 'pending_payment' || error || attempt >= 3) return;
     const timer = setTimeout(() => setAttempt(current => current + 1), 2500);
     return () => clearTimeout(timer);
   }, [attempt, error, status]);
+
+  if (orderId === null) {
+    return <AppBackground><View style={styles.container}>
+      <Text style={styles.title}>No pudimos abrir este pedido</Text>
+      <Text style={styles.copy}>El enlace no es válido. Podés revisar tus pedidos desde la app.</Text>
+      <TouchableOpacity style={styles.button} onPress={() => navigation.reset({ index: 0, routes: [Platform.OS === 'ios' ? { name: 'MainTabs', params: { screen: 'Orders' } } : { name: 'Orders' }] })}><Text style={styles.buttonText}>Ir a mis pedidos</Text></TouchableOpacity>
+    </View></AppBackground>;
+  }
 
   const paid = ['paid', 'shipped_by_customer', 'received', 'in_process', 'ready_to_return', 'shipped_to_customer'].includes(status);
 

@@ -712,6 +712,12 @@ export async function deleteAccount() {
   try {
     const { clearPendingPushNavigation } = require('./pushNavigation') as typeof import('./pushNavigation');
     clearPendingPushNavigation();
+    try {
+      const { clearPendingPaymentReturn } = require('./paymentReturn') as typeof import('./paymentReturn');
+      clearPendingPaymentReturn();
+    } catch {
+      // Sin retorno de pago pendiente.
+    }
   } catch {
     // Sin navegación push pendiente.
   }
@@ -761,6 +767,12 @@ export async function logout() {
   }
   const { clearPendingPushNavigation } = require('./pushNavigation') as typeof import('./pushNavigation');
   clearPendingPushNavigation();
+  try {
+    const { clearPendingPaymentReturn } = require('./paymentReturn') as typeof import('./paymentReturn');
+    clearPendingPaymentReturn();
+  } catch {
+    // Sin retorno de pago pendiente.
+  }
   try {
     await api.get('/auth/logout');
   } catch {
@@ -888,7 +900,7 @@ export async function getPayments(id: number) {
 }
 
 export async function createMercadoPagoCheckout(id: number) {
-  const { data } = await api.post(`/orders/${id}/checkout-mercadopago`);
+  const { data } = await api.post(`/orders/${id}/checkout-mercadopago`, { channel: 'app' });
   if (!data.init_point) throw new Error('El servidor no devolvió el enlace de Mercado Pago.');
   return data as { init_point: string; preference_id?: string };
 }

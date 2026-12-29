@@ -29,8 +29,15 @@ import NativeMainTabs from './components/NativeMainTabs';
 import LaunchScreen from './screens/LaunchScreen';
 import PushCoordinator from './components/PushCoordinator';
 import { flushPushNavigation, navigationRef } from './utils/pushNavigation';
+import PaymentReturnCoordinator from './components/PaymentReturnCoordinator';
+import { flushPaymentReturn } from './utils/paymentReturn';
 
 const Stack = createNativeStackNavigator();
+
+function flushNavigation() {
+  flushPushNavigation();
+  flushPaymentReturn();
+}
 const AuthenticatedHome = withAuthentication(ClientHomeScreen);
 const AuthenticatedIdentify = withAuthentication(IdentifyScreen);
 const AuthenticatedOrders = withAuthentication(OrdersScreen);
@@ -89,14 +96,12 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <View style={styles.container}>
-        <NavigationContainer ref={navigationRef} onReady={flushPushNavigation} onStateChange={flushPushNavigation} linking={{
-          prefixes: ['bobiare://', 'https://bobiare.n7softwares.com'],
-          config: { screens: { PaymentConfirmation: 'confirmacion/:orderId' } },
-        }}>
+        <NavigationContainer ref={navigationRef} onReady={flushNavigation} onStateChange={flushNavigation}>
           <RootStack />
         </NavigationContainer>
         <NotificationHost />
         <PushCoordinator />
+        <PaymentReturnCoordinator />
       </View>
     </SafeAreaProvider>
   );

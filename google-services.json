@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "57684984879-aqho529v7lt8c3i7a97tmh3icffj5l6u.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bobiare",
+            "certificate_hash": "9058f160d75ca07c3c4fd1afc48e7260de127cae"
+          }
+        },
+        {
           "client_id": "57684984879-fmg6530un6kd96ecvk1apo9edh38q633.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
